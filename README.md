@@ -62,7 +62,7 @@ On Linux, first install `libasound2-dev libxrandr-dev libxinerama-dev libxcursor
 libxcomposite-dev libxext-dev libfontconfig1-dev libfreetype-dev libgl1-mesa-dev`.
 To use an existing JUCE checkout, add `-DLYRICAL_JUCE_PATH=/path/to/JUCE` when configuring.
 
-GitHub Actions builds macOS (universal), Windows and Linux binaries on every push. Download
+GitHub Actions builds macOS (Apple Silicon), Windows and Linux binaries on every push. Download
 them from the run's artifacts. The macOS builds are unsigned, so after copying the plugin into
 `~/Library/Audio/Plug-Ins/`, clear the quarantine flag:
 
