@@ -94,6 +94,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addKnob (layout, ids::distMix, "Distortion Mix", 0.0f);
     addKnob (layout, ids::volume, "Volume", 0.7f);
 
+    // Playing settings: how MIDI notes and pressure reach the eight sensors.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { ids::keyMap, 1 }, "Key Map", juce::StringArray { "White keys", "Chromatic" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { ids::lowestNote, 1 }, "Lowest Note", ids::kLowestNoteNames, 2));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { ids::pressureMode, 1 }, "Pressure Source",
+        juce::StringArray { "MPE pressure", "Velocity + aftertouch", "Velocity only" }, 0));
+    addKnob (layout, ids::sensitivity, "Pressure Sensitivity", 0.5f);
+
     return layout;
 }
 
@@ -139,6 +149,10 @@ ParamReader::ParamReader (juce::AudioProcessorValueTreeState& s)
     drive = get (ids::drive);
     distMix = get (ids::distMix);
     volume = get (ids::volume);
+    keyMap = get (ids::keyMap);
+    lowestNote = get (ids::lowestNote);
+    pressureMode = get (ids::pressureMode);
+    sensitivity = get (ids::sensitivity);
 }
 
 void ParamReader::read (Params& p) const
@@ -179,5 +193,15 @@ void ParamReader::read (Params& p) const
     p.drive = f (drive);
     p.distMix = f (distMix);
     p.volume = f (volume);
+}
+
+ParamReader::Playing ParamReader::readPlaying() const
+{
+    Playing out;
+    out.keyMap = juce::roundToInt (keyMap->load (std::memory_order_relaxed));
+    out.lowestNote = ids::lowestNoteFromIndex (juce::roundToInt (lowestNote->load (std::memory_order_relaxed)));
+    out.pressureMode = juce::roundToInt (pressureMode->load (std::memory_order_relaxed));
+    out.sensitivity = sensitivity->load (std::memory_order_relaxed);
+    return out;
 }
 } // namespace lyrical

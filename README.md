@@ -30,13 +30,30 @@ about 6% of one CPU core.
 - **Not calibrated.** Knob curves, envelope times and FM depth come from the manual's
   descriptions, not from measurements of a real unit. Recordings of a real Lyra-8 would
   allow calibrating them.
-- **Touch.** Real skin-conductance sensing can't be reproduced. Velocity, poly aftertouch,
-  MPE pressure and touchscreen or pen pressure stand in for it.
+- **Touch.** Real skin-conductance sensing can't be reproduced. MPE pressure, poly aftertouch,
+  velocity and touchscreen or pen pressure stand in for it. MPE pitch bend and slide (CC74) are
+  ignored, because the instrument has no equivalent.
 
 ## Playing
 
-- **MIDI:** the white keys C3–C4 (notes 48, 50, 52, 53, 55, 57, 59, 60) are sensors 1–8.
-  Velocity sets the initial pressure, and poly aftertouch or channel (MPE) pressure updates it while held.
+- **MIDI and MPE:** each note is a finger on a sensor. Lyrical declares MPE support, and each note's
+  continuous pressure drives only its own voice's envelope, as the real sensors do. Settings in the header:
+  - **Keys:** eight *white keys* from the chosen note (default C3–C4), or eight *chromatic* notes
+    (good for MPE grids such as LinnStrument).
+  - **Sensor 1:** the note that plays sensor 1 (C1–C4).
+  - **Pressure source:**
+    - *MPE pressure* (default): uses velocity only until the note's first pressure message, then
+      follows pressure alone, so lightening your touch lets the voice decay.
+    - *Velocity + aftertouch:* for ordinary keyboards. The note holds its velocity level and
+      aftertouch pushes it higher.
+    - *Velocity only:* ignores pressure.
+  - **Sensitivity:** the pressure curve. Left needs a firm touch, the middle is linear, and right
+    responds to the lightest touch.
+
+  Channel pressure (MPE) and polyphonic aftertouch are both per note. If two notes land on the
+  same sensor, it follows the firmer one. As on the hardware, a voice rises at a speed set by how
+  firmly you press, and falls at its release rate (short with FAST). Pads show incoming pressure
+  as a meter on their right edge.
 - **Mouse / touch:** press a sensor pad. Lower on the pad gives more pressure. Pens and
   touchscreens that report pressure use it directly.
 - **Computer keyboard:** `A S D F J K L ;` play sensors 1–8.
@@ -83,6 +100,10 @@ cmake -S . -B build-dsp -DLYRICAL_BUILD_PLUGIN=OFF && cmake --build build-dsp
 ```
 
 ```bash
+./build-dsp/lyrical_touch_tests
+```
+
+```bash
 ./build-dsp/lyrical_render demo.wav demo
 ```
 
@@ -92,7 +113,7 @@ and writes a WAV file.
 ## Layout
 
 ```
-dsp/      framework-free engine (Params.h, Engine.h/.cpp, DspUtil.h)
+dsp/      framework-free engine (Params.h, Engine.h/.cpp, TouchRouter.h/.cpp, DspUtil.h)
 plugin/   JUCE processor, parameters, editor and widgets
 tools/    offline WAV renderer
 tests/    behavioural tests for the engine

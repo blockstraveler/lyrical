@@ -34,6 +34,15 @@ inline const juce::String delayMix    = "delayMix";
 inline const juce::String drive       = "drive";
 inline const juce::String distMix     = "distMix";
 inline const juce::String volume      = "volume";
+
+// Playing / MIDI settings
+inline const juce::String keyMap       = "keyMap";
+inline const juce::String lowestNote   = "lowestNote";
+inline const juce::String pressureMode = "pressureMode";
+inline const juce::String sensitivity  = "sensitivity";
+
+inline const juce::StringArray kLowestNoteNames { "C1", "C2", "C3", "C4" };
+inline int lowestNoteFromIndex (int index) { return 24 + 12 * index; }
 } // namespace lyrical::ids
 
 namespace lyrical
@@ -47,6 +56,9 @@ public:
     explicit ParamReader (juce::AudioProcessorValueTreeState& state);
     void read (Params& p) const;
 
+    struct Playing { int keyMap = 0, lowestNote = 48, pressureMode = 0; float sensitivity = 0.5f; };
+    Playing readPlaying() const;
+
 private:
     using Ptr = std::atomic<float>*;
     Ptr tune[kNumVoices] {}, sharp[kNumPairs] {}, mod[kNumPairs] {}, source[kNumPairs] {}, fast[kNumPairs] {};
@@ -54,5 +66,6 @@ private:
     Ptr vibrato {}, totalFb {}, ring {}, lfoA {}, lfoB {}, lfoAnd {}, lfoLink {};
     Ptr delayTime[2] {}, delayMod[2] {}, delaySelf {}, delaySquare {}, delayFb {}, delayMix {};
     Ptr drive {}, distMix {}, volume {};
+    Ptr keyMap {}, lowestNote {}, pressureMode {}, sensitivity {};
 };
 } // namespace lyrical

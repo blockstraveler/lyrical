@@ -4,6 +4,7 @@
 
 #include "Parameters.h"
 #include "lyrical/Engine.h"
+#include "lyrical/TouchRouter.h"
 
 #include <array>
 #include <atomic>
@@ -30,6 +31,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
+    bool supportsMPE() const override { return true; }
     double getTailLengthSeconds() const override { return 5.0; }
 
     int getNumPrograms() override;
@@ -45,10 +47,8 @@ public:
     // Sensor pressure from the on-screen pads / computer keyboard (message thread).
     void setGuiPressure (int voice, float pressure) { guiPressure[(size_t) voice].store (pressure); }
     float getVoiceLevel (int voice) const { return voiceLevel[(size_t) voice].load(); }
-
-    // MIDI note that plays each sensor (white keys from C3).
-    static int noteForVoice (int voice);
-    static int voiceForNote (int note);
+    // Pressure arriving from MIDI / MPE on each sensor, for display.
+    float getMidiPressure (int voice) const { return midiPressureView[(size_t) voice].load(); }
 
     juce::AudioProcessorValueTreeState state;
 
@@ -61,8 +61,8 @@ private:
 
     std::array<std::atomic<float>, lyrical::kNumVoices> guiPressure {};
     std::array<std::atomic<float>, lyrical::kNumVoices> voiceLevel {};
-    std::array<float, lyrical::kNumVoices> midiPressure {};
-    std::array<int, lyrical::kNumVoices> midiChannel {};
+    std::array<std::atomic<float>, lyrical::kNumVoices> midiPressureView {};
+    lyrical::TouchRouter touches;
 
     std::vector<float> extBuffer, monoBuffer;
     int currentProgram = 0;

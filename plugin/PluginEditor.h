@@ -34,7 +34,11 @@ private:
     lyrical::ui::LookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 900 };
 
-    juce::ComboBox programBox;
+    juce::ComboBox programBox, keyMapBox, lowestNoteBox, pressureModeBox;
+    juce::Slider sensitivitySlider;
+    using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    std::unique_ptr<ComboAttachment> keyMapAttachment, lowestNoteAttachment, pressureModeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sensitivityAttachment;
 
     // Hyper LFO
     std::unique_ptr<Knob> lfoA, lfoB;

@@ -118,6 +118,38 @@ LyricalPanel::LyricalPanel (LyricalProcessor& p) : processor (p)
     addAndMakeVisible (programBox);
     refreshProgramBox();
 
+    // Playing settings. ComboBox items must exist before the attachments.
+    auto setupCombo = [this, &s] (juce::ComboBox& box, const juce::String& id, std::unique_ptr<ComboAttachment>& att,
+                                  const juce::String& tip) {
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (s.getParameter (id)))
+            box.addItemList (choice->choices, 1);
+        box.setTooltip (tip);
+        box.setWantsKeyboardFocus (false);
+        addAndMakeVisible (box);
+        att = std::make_unique<ComboAttachment> (s, id, box);
+    };
+    setupCombo (keyMapBox, ids::keyMap, keyMapAttachment,
+                "Which keys play the eight sensors: eight white keys, or eight consecutive notes "
+                "(chromatic suits MPE grids such as LinnStrument).");
+    setupCombo (lowestNoteBox, ids::lowestNote, lowestNoteAttachment, "The note that plays sensor 1.");
+    setupCombo (pressureModeBox, ids::pressureMode, pressureModeAttachment,
+                "MPE pressure: each note's continuous pressure is the finger on its sensor (velocity only until "
+                "pressure arrives).\nVelocity + aftertouch: for ordinary keyboards, the note holds its velocity "
+                "level and aftertouch pushes above it.\nVelocity only: ignore pressure.");
+
+    sensitivitySlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    sensitivitySlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    sensitivitySlider.setColour (juce::Slider::trackColourId, ui::colours::brass);
+    sensitivitySlider.setColour (juce::Slider::backgroundColourId, ui::colours::section.brighter (0.2f));
+    sensitivitySlider.setColour (juce::Slider::thumbColourId, ui::colours::cream);
+    sensitivitySlider.setWantsKeyboardFocus (false);
+    sensitivitySlider.setTooltip ("Pressure sensitivity: left needs a firm touch, middle is linear, "
+                                  "right responds to the lightest touch.");
+    addAndMakeVisible (sensitivitySlider);
+    sensitivityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        s, ids::sensitivity, sensitivitySlider);
+    sensitivitySlider.setDoubleClickReturnValue (true, 0.5);
+
     setSize (baseWidth, baseHeight);
     startTimerHz (30);
 }
@@ -161,6 +193,7 @@ void LyricalPanel::timerCallback()
     for (int v = 0; v < kNumVoices; ++v)
     {
         pads[(size_t) v]->setLevel (processor.getVoiceLevel (v));
+        pads[(size_t) v]->setMidiPressure (processor.getMidiPressure (v));
         tune[(size_t) v]->refreshReadout();
     }
     if (programBox.getSelectedItemIndex() != processor.getCurrentProgram())
@@ -174,7 +207,11 @@ void LyricalPanel::resized()
     sections.clear();
     auto section = [this] (R r, const juce::String& title) { sections.push_back ({ r, title }); return r; };
 
-    programBox.setBounds (baseWidth - 16 - 220, 12, 220, 26);
+    programBox.setBounds (baseWidth - 16 - 200, 16, 200, 26);
+    keyMapBox.setBounds (190, 16, 130, 26);
+    lowestNoteBox.setBounds (328, 16, 70, 26);
+    pressureModeBox.setBounds (412, 16, 200, 26);
+    sensitivitySlider.setBounds (626, 16, 150, 26);
 
     //--- Row 1: Hyper LFO | Mod Delay | Distortion ------------------------------
     const int r1y = 62, r1h = 178;
@@ -258,11 +295,17 @@ void LyricalPanel::paint (juce::Graphics& g)
     // Header
     g.setColour (ui::colours::cream);
     g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-    g.drawText ("LYRICAL", 18, 8, 200, 32, juce::Justification::centredLeft);
+    g.drawText ("LYRICAL", 18, 12, 160, 32, juce::Justification::centredLeft);
+    // Captions above the playing settings
     g.setColour (ui::colours::dimText);
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("eight-voice touch drone synthesizer   |   keys A S D F J K L ;  or MIDI white keys C3-C4",
-                140, 8, 620, 32, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+    g.drawText ("KEYS", 190, 3, 130, 12, juce::Justification::centredLeft);
+    g.drawText ("SENSOR 1", 328, 3, 70, 12, juce::Justification::centredLeft);
+    g.drawText ("PRESSURE SOURCE", 412, 3, 200, 12, juce::Justification::centredLeft);
+    g.drawText ("SENSITIVITY", 626, 3, 150, 12, juce::Justification::centredLeft);
+    g.drawText ("PROGRAM", baseWidth - 16 - 200, 3, 200, 12, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (10.5f));
+    g.drawText ("computer keys: A S D F J K L ;", 790, 16, 160, 26, juce::Justification::centredLeft);
 
     for (const auto& s : sections)
         ui::drawSection (g, s.area.toFloat(), s.title);

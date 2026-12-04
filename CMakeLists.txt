@@ -14,7 +14,7 @@ option(LYRICAL_BUILD_TESTS  "Build the engine tests and offline renderer" ON)
 set(LYRICAL_JUCE_PATH "" CACHE PATH "Path to a local JUCE checkout (otherwise fetched)")
 
 #--- DSP engine (no dependencies) ---------------------------------------------
-add_library(lyrical_dsp STATIC dsp/src/Engine.cpp)
+add_library(lyrical_dsp STATIC dsp/src/Engine.cpp dsp/src/TouchRouter.cpp)
 target_include_directories(lyrical_dsp PUBLIC dsp/include)
 set_target_properties(lyrical_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
@@ -31,6 +31,10 @@ if(LYRICAL_BUILD_TESTS)
     add_executable(lyrical_tests tests/engine_tests.cpp)
     target_link_libraries(lyrical_tests PRIVATE lyrical_dsp)
     add_test(NAME engine COMMAND lyrical_tests)
+
+    add_executable(lyrical_touch_tests tests/touch_tests.cpp)
+    target_link_libraries(lyrical_touch_tests PRIVATE lyrical_dsp)
+    add_test(NAME touch COMMAND lyrical_touch_tests)
 endif()
 
 #--- Plugin -------------------------------------------------------------------

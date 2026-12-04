@@ -88,6 +88,7 @@ public:
 
     std::function<void (int voice, float pressure)> onPressure;
     void setLevel (float newLevel);
+    void setMidiPressure (float pressure); // shows pressure arriving from MIDI / MPE
     void setKeyHint (const juce::String& hint) { keyHint = hint; }
 
     void paint (juce::Graphics&) override;
@@ -99,7 +100,7 @@ private:
     float pressureFrom (const juce::MouseEvent&) const;
 
     int voice;
-    float level = 0.0f, touchPressure = 0.0f;
+    float level = 0.0f, touchPressure = 0.0f, midiPressure = 0.0f;
     juce::String keyHint;
 };
 

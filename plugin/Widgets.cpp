@@ -252,6 +252,15 @@ void TouchPad::setLevel (float newLevel)
     }
 }
 
+void TouchPad::setMidiPressure (float pressure)
+{
+    if (std::abs (pressure - midiPressure) > 0.004f)
+    {
+        midiPressure = pressure;
+        repaint();
+    }
+}
+
 float TouchPad::pressureFrom (const juce::MouseEvent& e) const
 {
     if (e.isPressureValid() && e.pressure > 0.0f)
@@ -307,10 +316,19 @@ void TouchPad::paint (juce::Graphics& g)
         g.fillEllipse (juce::Rectangle<float> (contactR * 2.0f, contactR * 2.0f).withCentre (c));
     }
 
-    if (touchPressure > 0.0f)
+    const float shown = juce::jmax (touchPressure, midiPressure);
+    if (shown > 0.0f)
     {
-        g.setColour (colours::cream.withAlpha (0.25f + 0.5f * touchPressure));
-        g.drawRoundedRectangle (plate, 8.0f, 1.0f + 3.0f * touchPressure);
+        g.setColour (colours::cream.withAlpha (0.25f + 0.5f * shown));
+        g.drawRoundedRectangle (plate, 8.0f, 1.0f + 3.0f * shown);
+    }
+
+    // Pressure meter along the right edge.
+    if (midiPressure > 0.0f)
+    {
+        auto meter = plate.withTrimmedLeft (plate.getWidth() - 5.0f).reduced (0.0f, 8.0f);
+        g.setColour (colours::glow);
+        g.fillRoundedRectangle (meter.withTrimmedTop (meter.getHeight() * (1.0f - midiPressure)), 2.0f);
     }
 
     g.setColour (colours::cream);

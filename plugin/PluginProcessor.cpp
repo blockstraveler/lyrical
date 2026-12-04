@@ -39,7 +39,6 @@ const std::vector<Program>& programs()
     return list;
 }
 
-constexpr int kWhiteKeysFromC3[kNumVoices] { 48, 50, 52, 53, 55, 57, 59, 60 };
 } // namespace
 
 //==============================================================================
@@ -50,17 +49,6 @@ LyricalProcessor::LyricalProcessor()
       state (*this, nullptr, "Lyrical", createParameterLayout()),
       reader (state)
 {
-    midiChannel.fill (0);
-}
-
-int LyricalProcessor::noteForVoice (int voice) { return kWhiteKeysFromC3[voice]; }
-
-int LyricalProcessor::voiceForNote (int note)
-{
-    for (int v = 0; v < kNumVoices; ++v)
-        if (kWhiteKeysFromC3[v] == note)
-            return v;
-    return -1;
 }
 
 bool LyricalProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -82,42 +70,23 @@ void LyricalProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     reader.read (params);
     engine.setParams (params);
     engine.prepare (sampleRate, samplesPerBlock);
-    midiPressure.fill (0.0f);
+    touches.allNotesOff();
 }
 
 void LyricalProcessor::handleMidi (const juce::MidiMessage& m)
 {
+    // Each note is a finger on a sensor. MPE controllers put every note on its
+    // own channel, so channel pressure is per-note pressure.
     if (m.isNoteOn())
-    {
-        if (const int v = voiceForNote (m.getNoteNumber()); v >= 0)
-        {
-            midiPressure[(size_t) v] = m.getFloatVelocity();
-            midiChannel[(size_t) v] = m.getChannel();
-        }
-    }
+        touches.noteOn (m.getChannel(), m.getNoteNumber(), m.getFloatVelocity());
     else if (m.isNoteOff())
-    {
-        if (const int v = voiceForNote (m.getNoteNumber()); v >= 0)
-            midiPressure[(size_t) v] = 0.0f;
-    }
+        touches.noteOff (m.getChannel(), m.getNoteNumber());
     else if (m.isAftertouch())
-    {
-        // Polyphonic aftertouch: pressure is the finger on the sensor.
-        if (const int v = voiceForNote (m.getNoteNumber()); v >= 0 && midiPressure[(size_t) v] > 0.0f)
-            midiPressure[(size_t) v] = juce::jmax (0.01f, (float) m.getAfterTouchValue() / 127.0f);
-    }
+        touches.polyPressure (m.getChannel(), m.getNoteNumber(), (float) m.getAfterTouchValue() / 127.0f);
     else if (m.isChannelPressure())
-    {
-        // Channel / MPE pressure applies to held notes that arrived on this channel.
-        const float p = juce::jmax (0.01f, (float) m.getChannelPressureValue() / 127.0f);
-        for (int v = 0; v < kNumVoices; ++v)
-            if (midiPressure[(size_t) v] > 0.0f && midiChannel[(size_t) v] == m.getChannel())
-                midiPressure[(size_t) v] = p;
-    }
+        touches.channelPressure (m.getChannel(), (float) m.getChannelPressureValue() / 127.0f);
     else if (m.isAllNotesOff() || m.isAllSoundOff())
-    {
-        midiPressure.fill (0.0f);
-    }
+        touches.allNotesOff();
 }
 
 void LyricalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -133,6 +102,11 @@ void LyricalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     reader.read (params);
     engine.setParams (params);
+
+    const auto playing = reader.readPlaying();
+    touches.setKeyMap ((TouchRouter::KeyMap) playing.keyMap, playing.lowestNote);
+    touches.setPressureMode ((TouchRouter::PressureMode) playing.pressureMode);
+    touches.setSensitivity (playing.sensitivity);
 
     // EXT IN: sum the input bus to mono before the output overwrites it.
     const float* ext = nullptr;
@@ -159,7 +133,7 @@ void LyricalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const int end = event != midi.cend() ? juce::jmin (n, (*event).samplePosition) : n;
 
         for (int v = 0; v < kNumVoices; ++v)
-            engine.setSensor (v, juce::jmax (midiPressure[(size_t) v], guiPressure[(size_t) v].load()));
+            engine.setSensor (v, juce::jmax (touches.voicePressure (v), guiPressure[(size_t) v].load()));
 
         engine.process (ext != nullptr ? ext + pos : nullptr, monoBuffer.data() + pos, end - pos);
         pos = end;
@@ -177,7 +151,10 @@ void LyricalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         buffer.clear (c, 0, n);
 
     for (int v = 0; v < kNumVoices; ++v)
+    {
         voiceLevel[(size_t) v].store (engine.getVoiceLevel (v));
+        midiPressureView[(size_t) v].store (touches.voicePressure (v));
+    }
 }
 
 //==============================================================================
@@ -195,10 +172,11 @@ void LyricalProcessor::setCurrentProgram (int index)
 
     currentProgram = index;
 
-    // Reset everything except the tuning, which belongs to the player.
+    // Reset the sound, but keep the tuning and playing settings: they belong to the player.
+    const juce::StringArray keep { ids::keyMap, ids::lowestNote, ids::pressureMode, ids::sensitivity };
     for (auto* p : getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (! ranged->getParameterID().startsWith ("tune"))
+            if (! ranged->getParameterID().startsWith ("tune") && ! keep.contains (ranged->getParameterID()))
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
 
     for (const auto& [id, value] : programs()[(size_t) index].values)
