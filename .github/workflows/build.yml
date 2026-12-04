@@ -41,6 +41,24 @@ jobs:
       - name: Engine tests
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Code sign (Developer ID)
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        shell: bash
+        run: |
+          src=build/plugin/LyricalPlugin_artefacts/Release
+          bash scripts/ci-codesign.sh "$src"/VST3/*.vst3 "$src"/AU/*.component "$src"/Standalone/*.app
+
+      - name: Notarize + staple (Developer ID)
+        if: runner.os == 'macOS'
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: bash scripts/ci-notarize.sh
+
       - name: Package
         shell: bash
         run: |
