@@ -10,7 +10,8 @@ namespace lyrical
 
 // Lyrical: an 8-voice touch drone/FM instrument modelled on the published
 // architecture of the Soma Lyra-8. Framework-free, real-time safe after
-// prepare(). Mono output.
+// prepare(). Stereo main output (each voice pair panned), plus a dry
+// direct output for each voice pair.
 //
 // Signal flow (internal rate = host rate x oversampling factor):
 //
@@ -32,7 +33,13 @@ public:
     // Finger pressure on sensor `voice`, 0 = not touching, 1 = full contact.
     void setSensor (int voice, float pressure);
 
-    // Renders n samples. extIn may be nullptr. out is mono.
+    // Renders n samples. extIn may be nullptr.
+    // left/right: main stereo output (voices -> delay -> distortion).
+    // pairOuts: optional array of kNumPairs pointers (or nullptr), each receiving
+    // that pair's dry signal before the delay and distortion. Null entries are skipped.
+    void process (const float* extIn, float* left, float* right, float* const* pairOuts, int n);
+
+    // Mono convenience: (left + right) / 2.
     void process (const float* extIn, float* out, int n);
 
     // Current amplitude of each voice (envelope / HOLD), for metering.
@@ -64,7 +71,7 @@ private:
 
     struct Smoothed
     {
-        float sharp[kNumPairs] {}, mod[kNumPairs] {};
+        float sharp[kNumPairs] {}, mod[kNumPairs] {}, pan[kNumPairs] {};
         float pitch[kNumGroups] {}, hold[kNumGroups] {};
         float lfoA = 0, lfoB = 0;
         float delayTime[2] {}, delayMod[2] {};
@@ -81,6 +88,7 @@ private:
         float holdLevel[kNumPairs] {};
         float shapeGain[kNumPairs] {};
         float fmDepthHz[kNumPairs] {};
+        float panL[kNumPairs] {}, panR[kNumPairs] {};
         float lfoHzA = 1, lfoHzB = 1;
         float delayBase[2] {}, delayDepth[2] {}, lineCut[2] {}, lineNoise[2] {};
         float fbGain = 0, delayMix = 0, driveGain = 1, distMix = 0, outGain = 1;
@@ -88,8 +96,14 @@ private:
 
     static constexpr int kControlInterval = 16;
 
+    struct Frame
+    {
+        float left = 0.0f, right = 0.0f;
+        float pair[kNumPairs] {};
+    };
+
     void controlTick();
-    float renderInternal (float ext);
+    Frame renderInternal (float ext);
 
     // configuration
     double fsH = 48000.0, fsI = 192000.0;
@@ -125,14 +139,14 @@ private:
     float delaySamples[2] {};
 
     // Distortion
-    dsp::OnePole distTone;
-    dsp::DcBlocker distDc;
+    dsp::OnePole distTone[2];
+    dsp::DcBlocker distDc[2];
     float totalOut = 0.0f; // post-distortion, for TOTAL FB
 
     // Output
-    dsp::Butterworth8 decimator;
-    dsp::Biquad lowShelf, highShelf;
-    dsp::DcBlocker outDc;
+    dsp::Butterworth8 decimator[2], pairDecimator[kNumPairs];
+    dsp::Biquad lowShelf[2], highShelf[2];
+    dsp::DcBlocker outDc[2];
 
     dsp::Rng rng { 0x1234567u };
 };

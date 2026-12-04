@@ -64,7 +64,10 @@ private:
     std::array<std::atomic<float>, lyrical::kNumVoices> midiPressureView {};
     lyrical::TouchRouter touches;
 
-    std::vector<float> extBuffer, monoBuffer;
+    void allocateBuffers (size_t size);
+
+    std::vector<float> extBuffer, leftBuffer, rightBuffer;
+    std::array<std::vector<float>, lyrical::kNumPairs> pairBuffer;
     int currentProgram = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricalProcessor)

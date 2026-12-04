@@ -15,6 +15,7 @@ inline juce::String sharp (int pair)  { return juce::String ("sharp") + kPairNam
 inline juce::String mod (int pair)    { return juce::String ("mod") + kPairNames[pair]; }
 inline juce::String source (int pair) { return juce::String ("src") + kPairNames[pair]; }
 inline juce::String fast (int pair)   { return juce::String ("fast") + kPairNames[pair]; }
+inline juce::String pan (int pair)    { return juce::String ("pan") + kPairNames[pair]; }
 inline juce::String pitch (int group) { return juce::String ("pitch") + kGroupNames[group]; }
 inline juce::String hold (int group)  { return juce::String ("hold") + kGroupNames[group]; }
 
@@ -61,7 +62,7 @@ public:
 
 private:
     using Ptr = std::atomic<float>*;
-    Ptr tune[kNumVoices] {}, sharp[kNumPairs] {}, mod[kNumPairs] {}, source[kNumPairs] {}, fast[kNumPairs] {};
+    Ptr tune[kNumVoices] {}, sharp[kNumPairs] {}, mod[kNumPairs] {}, source[kNumPairs] {}, fast[kNumPairs] {}, pan[kNumPairs] {};
     Ptr pitch[kNumGroups] {}, hold[kNumGroups] {};
     Ptr vibrato {}, totalFb {}, ring {}, lfoA {}, lfoB {}, lfoAnd {}, lfoLink {};
     Ptr delayTime[2] {}, delayMod[2] {}, delaySelf {}, delaySquare {}, delayFb {}, delayMix {};

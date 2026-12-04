@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <algorithm>
 #include <functional>
 #include <vector>
 
@@ -207,6 +208,97 @@ int main()
         CHECK (x == y, "outputs differ");
     });
 
+    auto renderStereo = [] (Engine& e, float seconds, std::vector<float>& l, std::vector<float>& r,
+                            std::vector<float>* pairs = nullptr) {
+        const int n = (int) (seconds * kRate);
+        l.assign ((size_t) n, 0.0f);
+        r.assign ((size_t) n, 0.0f);
+        float* pairPtrs[kNumPairs] {};
+        if (pairs != nullptr)
+            for (int p = 0; p < kNumPairs; ++p)
+            {
+                pairs[p].assign ((size_t) n, 0.0f);
+                pairPtrs[p] = pairs[p].data();
+            }
+        for (int pos = 0; pos < n; pos += 64)
+        {
+            float* pp[kNumPairs];
+            for (int p = 0; p < kNumPairs; ++p)
+                pp[p] = pairPtrs[p] != nullptr ? pairPtrs[p] + pos : nullptr;
+            e.process (nullptr, l.data() + pos, r.data() + pos, pairs != nullptr ? pp : nullptr, std::min (64, n - pos));
+        }
+    };
+
+    test ("centred pans: both sides equal the mono instrument", [&] {
+        Params p = quiet();
+        p.hold[0] = p.hold[1] = 0.6f;
+        p.distMix = 0.5f;
+        Rig r (p);
+        std::vector<float> l, rr;
+        renderStereo (r.e, 0.5f, l, rr);
+        float maxDiff = 0.0f;
+        for (size_t i = 0; i < l.size(); ++i)
+            maxDiff = std::max (maxDiff, std::fabs (l[i] - rr[i]));
+        CHECK (maxDiff < 1.0e-6f, "max L-R difference %g", maxDiff);
+    });
+
+    test ("pan moves a pair to one side", [&] {
+        Params p = quiet();
+        p.pan[0] = -1.0f; // voices 1+2 hard left
+        p.pan[2] = 1.0f;  // voices 5+6 hard right
+        Rig r (p);
+        r.e.setSensor (0, 1.0f);
+        std::vector<float> l, rr;
+        renderStereo (r.e, 1.0f, l, rr);
+        const float left = db (rms (l, kRate / 2)), right = db (rms (rr, kRate / 2));
+        CHECK (left > -25.0f && right < left - 30.0f, "voice 1 hard left: L %.1f dBFS, R %.1f dBFS", left, right);
+
+        Rig r2 (p);
+        r2.e.setSensor (4, 1.0f);
+        renderStereo (r2.e, 1.0f, l, rr);
+        const float l2 = db (rms (l, kRate / 2)), r2db = db (rms (rr, kRate / 2));
+        CHECK (r2db > -25.0f && l2 < r2db - 30.0f, "voice 5 hard right: L %.1f dBFS, R %.1f dBFS", l2, r2db);
+    });
+
+    test ("stereo delay: line 1 returns left, line 2 right", [&] {
+        Params p = quiet();
+        p.delayMix = 1.0f;
+        p.delayFb = 0.0f;
+        p.delayTime[0] = 0.3f;
+        p.delayTime[1] = 0.8f;
+        Rig r (p);
+        r.e.setSensor (2, 1.0f);
+        std::vector<float> l, rr;
+        renderStereo (r.e, 0.2f, l, rr);
+        // Line 1 is short (~14 ms), line 2 long (~330 ms): only the left has returned yet.
+        const float left = db (rms (l, kRate / 10)), right = db (rms (rr, kRate / 10));
+        CHECK (left > -30.0f && right < left - 20.0f, "L %.1f dBFS, R %.1f dBFS", left, right);
+    });
+
+    test ("pair outputs carry only their own pair, dry", [&] {
+        Params p = quiet();
+        p.delayMix = 1.0f; // effects must not reach the direct outs
+        p.delayFb = 0.6f;
+        p.distMix = 1.0f;
+        p.drive = 1.0f;
+        p.volume = 0.1f;   // nor VOLUME
+        Rig r (p);
+        r.e.setSensor (2, 1.0f); // voice 3 -> pair 34
+        std::vector<float> l, rr, pairs[kNumPairs];
+        renderStereo (r.e, 1.0f, l, rr, pairs);
+        const float own = db (rms (pairs[1], kRate / 2));
+        CHECK (own > -12.0f, "pair 34 out %.1f dBFS", own);
+        for (int q : { 0, 2, 3 })
+        {
+            const float other = db (rms (pairs[q], kRate / 2));
+            CHECK (other < -55.0f, "pair %d out %.1f dBFS (bleed only)", q, other);
+        }
+        // Dry: voice 3 at its pitch, no distortion -> triangle-ish zero crossings at 110 Hz default tune.
+        const float hz = zeroCrossingHz (pairs[1], kRate / 2);
+        const float expected = Engine::tuneToHz (2, p.tune[2]) * Engine::pitchToRatio (p.pitch[0]);
+        CHECK (std::fabs (hz / expected - 1.0f) < 0.05f, "pair out pitch %.1f Hz vs %.1f Hz", hz, expected);
+    });
+
     test ("stable and bounded under random extreme settings", [] {
         dsp::Rng rng (42);
         for (int rate : { 44100, 48000, 96000, 192000 })
@@ -222,6 +314,7 @@ int main()
                     p.mod[k] = rng.unipolar();
                     p.modSource[k] = (ModSource) (rng.next() % 3);
                     p.fast[k] = rng.next() & 1;
+                    p.pan[k] = rng.bipolar();
                 }
                 for (int g = 0; g < 2; ++g)
                 {

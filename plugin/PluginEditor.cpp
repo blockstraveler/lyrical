@@ -74,6 +74,7 @@ LyricalPanel::LyricalPanel (LyricalProcessor& p) : processor (p)
     {
         mod[(size_t) pr] = knob (ids::mod (pr), "MOD", Style::small);
         sharp[(size_t) pr] = knob (ids::sharp (pr), "SHARP", Style::small);
+        pan[(size_t) pr] = knob (ids::pan (pr), "PAN", Style::small);
 
         // Source switch: up = FM from the neighbour pair, centre = off, down = LFO.
         const int partner[kNumPairs] { 1, 0, 3, 2 };
@@ -283,8 +284,10 @@ void LyricalPanel::resized()
         tune[(size_t) v1]->setBounds (tunes.withSizeKeepingCentre (124, 138));
 
         a.removeFromTop (6);
-        pads[(size_t) v0]->setBounds (a.removeFromLeft (a.getWidth() / 2).reduced (6, 0));
-        pads[(size_t) v1]->setBounds (a.reduced (6, 0));
+        const int padW = (a.getWidth() - 64) / 2;
+        pads[(size_t) v0]->setBounds (a.removeFromLeft (padW).reduced (4, 0));
+        pads[(size_t) v1]->setBounds (a.removeFromRight (padW).reduced (4, 0));
+        pan[(size_t) pr]->setBounds (a.withSizeKeepingCentre (64, 70));
     }
 }
 

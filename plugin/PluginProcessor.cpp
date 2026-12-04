@@ -45,7 +45,12 @@ const std::vector<Program>& programs()
 LyricalProcessor::LyricalProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Ext In", juce::AudioChannelSet::stereo(), false)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Main", juce::AudioChannelSet::stereo(), true)
+                          // Direct outs: one mono channel per voice pair, dry (before delay and distortion).
+                          .withOutput ("Voices 1+2", juce::AudioChannelSet::mono(), true)
+                          .withOutput ("Voices 3+4", juce::AudioChannelSet::mono(), true)
+                          .withOutput ("Voices 5+6", juce::AudioChannelSet::mono(), true)
+                          .withOutput ("Voices 7+8", juce::AudioChannelSet::mono(), true)),
       state (*this, nullptr, "Lyrical", createParameterLayout()),
       reader (state)
 {
@@ -57,6 +62,14 @@ bool LyricalProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
         return false;
 
+    // Pair outputs may be switched off, or run mono or stereo (the same signal on both sides).
+    for (int bus = 1; bus < layouts.outputBuses.size(); ++bus)
+    {
+        const auto set = layouts.getChannelSet (false, bus);
+        if (! set.isDisabled() && set != juce::AudioChannelSet::mono() && set != juce::AudioChannelSet::stereo())
+            return false;
+    }
+
     const auto in = layouts.getMainInputChannelSet();
     return in.isDisabled() || in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
 }
@@ -64,13 +77,21 @@ bool LyricalProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void LyricalProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     const auto size = (size_t) juce::jmax (samplesPerBlock, 4096);
-    extBuffer.assign (size, 0.0f);
-    monoBuffer.assign (size, 0.0f);
+    allocateBuffers (size);
 
     reader.read (params);
     engine.setParams (params);
     engine.prepare (sampleRate, samplesPerBlock);
     touches.allNotesOff();
+}
+
+void LyricalProcessor::allocateBuffers (size_t size)
+{
+    extBuffer.assign (size, 0.0f);
+    leftBuffer.assign (size, 0.0f);
+    rightBuffer.assign (size, 0.0f);
+    for (auto& b : pairBuffer)
+        b.assign (size, 0.0f);
 }
 
 void LyricalProcessor::handleMidi (const juce::MidiMessage& m)
@@ -94,11 +115,18 @@ void LyricalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
 
-    if ((size_t) n > monoBuffer.size()) // host exceeded its announced block size
-    {
-        monoBuffer.resize ((size_t) n);
-        extBuffer.resize ((size_t) n);
-    }
+    if ((size_t) n > leftBuffer.size()) // host exceeded its announced block size
+        allocateBuffers ((size_t) n);
+
+    // Only render the direct outs the host actually has enabled.
+    float* pairPtrs[kNumPairs] {};
+    bool anyPair = false;
+    for (int p = 0; p < kNumPairs; ++p)
+        if (getBusBuffer (buffer, false, p + 1).getNumChannels() > 0)
+        {
+            pairPtrs[p] = pairBuffer[(size_t) p].data();
+            anyPair = true;
+        }
 
     reader.read (params);
     engine.setParams (params);
@@ -135,7 +163,11 @@ void LyricalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         for (int v = 0; v < kNumVoices; ++v)
             engine.setSensor (v, juce::jmax (touches.voicePressure (v), guiPressure[(size_t) v].load()));
 
-        engine.process (ext != nullptr ? ext + pos : nullptr, monoBuffer.data() + pos, end - pos);
+        float* pairAt[kNumPairs];
+        for (int p = 0; p < kNumPairs; ++p)
+            pairAt[p] = pairPtrs[p] != nullptr ? pairPtrs[p] + pos : nullptr;
+        engine.process (ext != nullptr ? ext + pos : nullptr, leftBuffer.data() + pos, rightBuffer.data() + pos,
+                        anyPair ? pairAt : nullptr, end - pos);
         pos = end;
     }
     while (event != midi.cend()) // events stamped at or past the block end
@@ -144,11 +176,28 @@ void LyricalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         ++event;
     }
 
-    auto out = getBusBuffer (buffer, false, 0);
-    for (int c = 0; c < out.getNumChannels(); ++c)
-        out.copyFrom (c, 0, monoBuffer.data(), n);
-    for (int c = out.getNumChannels(); c < buffer.getNumChannels(); ++c)
-        buffer.clear (c, 0, n);
+    // Inputs share these channels; ext has already been copied out.
+    buffer.clear();
+
+    auto main = getBusBuffer (buffer, false, 0);
+    if (main.getNumChannels() == 1)
+    {
+        main.copyFrom (0, 0, leftBuffer.data(), n, 0.5f);
+        main.addFrom (0, 0, rightBuffer.data(), n, 0.5f);
+    }
+    else if (main.getNumChannels() >= 2)
+    {
+        main.copyFrom (0, 0, leftBuffer.data(), n);
+        main.copyFrom (1, 0, rightBuffer.data(), n);
+    }
+
+    for (int p = 0; p < kNumPairs; ++p)
+        if (pairPtrs[p] != nullptr)
+        {
+            auto bus = getBusBuffer (buffer, false, p + 1);
+            for (int c = 0; c < bus.getNumChannels(); ++c)
+                bus.copyFrom (c, 0, pairPtrs[p], n);
+        }
 
     for (int v = 0; v < kNumVoices; ++v)
     {
@@ -173,7 +222,9 @@ void LyricalProcessor::setCurrentProgram (int index)
     currentProgram = index;
 
     // Reset the sound, but keep the tuning and playing settings: they belong to the player.
-    const juce::StringArray keep { ids::keyMap, ids::lowestNote, ids::pressureMode, ids::sensitivity };
+    juce::StringArray keep { ids::keyMap, ids::lowestNote, ids::pressureMode, ids::sensitivity };
+    for (int p = 0; p < kNumPairs; ++p)
+        keep.add (ids::pan (p)); // the stereo mix also belongs to the player
     for (auto* p : getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
             if (! ranged->getParameterID().startsWith ("tune") && ! keep.contains (ranged->getParameterID()))

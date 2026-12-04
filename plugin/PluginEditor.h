@@ -52,7 +52,7 @@ private:
     std::array<std::unique_ptr<Knob>, lyrical::kNumGroups> hold, pitch;
     std::unique_ptr<Lever> totalFb, vibrato, ring;
     // Pairs and voices
-    std::array<std::unique_ptr<Knob>, lyrical::kNumPairs> mod, sharp;
+    std::array<std::unique_ptr<Knob>, lyrical::kNumPairs> mod, sharp, pan;
     std::array<std::unique_ptr<Lever>, lyrical::kNumPairs> source, fast;
     std::array<std::unique_ptr<Knob>, lyrical::kNumVoices> tune;
     std::array<std::unique_ptr<lyrical::ui::TouchPad>, lyrical::kNumVoices> pads;

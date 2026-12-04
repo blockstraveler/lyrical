@@ -34,6 +34,7 @@ struct Params
     float     mod[kNumPairs]   { 0.3f, 0.3f, 0.3f, 0.3f };
     ModSource modSource[kNumPairs] { ModSource::Off, ModSource::Off, ModSource::Off, ModSource::Off };
     bool      fast[kNumPairs]  { false, false, false, false };
+    float     pan[kNumPairs]   { 0.0f, 0.0f, 0.0f, 0.0f }; // -1 = left, 0 = centre, +1 = right
 
     float pitch[kNumGroups] { 0.9f, 0.9f }; // "close to maximum is the normal position"
     float hold[kNumGroups]  { 0.0f, 0.0f };

@@ -86,14 +86,19 @@ void Engine::prepare (double hostSampleRate, int /*maxBlockSize*/)
 
     for (auto& d : lineDc)
         d.setCutoff (20.0f, (float) fsI);
-    distDc.setCutoff (15.0f, (float) fsI);
-    outDc.setCutoff (8.0f, (float) fsH);
+    const double decimCut = std::min (18000.0, 0.4 * fsH);
+    for (int c = 0; c < 2; ++c)
+    {
+        distDc[c].setCutoff (15.0f, (float) fsI);
+        outDc[c].setCutoff (8.0f, (float) fsH);
+        decimator[c].setup (fsI, decimCut);
 
-    decimator.setup (fsI, std::min (18000.0, 0.4 * fsH));
-
-    // Voicing for live use: a little more low end, softer highs.
-    lowShelf.setShelf (fsH, 140.0, 3.5, false);
-    highShelf.setShelf (fsH, 5500.0, -3.5, true);
+        // Voicing for live use: a little more low end, softer highs.
+        lowShelf[c].setShelf (fsH, 140.0, 3.5, false);
+        highShelf[c].setShelf (fsH, 5500.0, -3.5, true);
+    }
+    for (auto& d : pairDecimator)
+        d.setup (fsI, decimCut);
 
     // Slow analogue drift: low-passed noise scaled to roughly +-0.15 %.
     driftCoef  = onePoleCoefHz (0.3f, (float) fsI);
@@ -109,6 +114,7 @@ void Engine::reset()
     {
         sm.sharp[p] = target.sharp[p];
         sm.mod[p]   = target.mod[p];
+        sm.pan[p]   = target.pan[p];
     }
     for (int g = 0; g < kNumGroups; ++g)
     {
@@ -156,13 +162,18 @@ void Engine::reset()
         lineDc[k].reset();
         lineOut[k] = 0.0f;
     }
-    distTone = {};
-    distDc.reset();
+    for (int c = 0; c < 2; ++c)
+    {
+        distTone[c] = {};
+        distDc[c].reset();
+        decimator[c].reset();
+        lowShelf[c].reset();
+        highShelf[c].reset();
+        outDc[c].reset();
+    }
+    for (auto& d : pairDecimator)
+        d.reset();
     totalOut = 0.0f;
-    decimator.reset();
-    lowShelf.reset();
-    highShelf.reset();
-    outDc.reset();
 
     controlCounter = 0;
     controlTick();
@@ -184,6 +195,7 @@ void Engine::controlTick()
     {
         smooth (sm.sharp[p], t.sharp[p], coefKnob);
         smooth (sm.mod[p], t.mod[p], coefKnob);
+        smooth (sm.pan[p], t.pan[p], coefKnob);
     }
     for (int g = 0; g < kNumGroups; ++g)
     {
@@ -230,6 +242,12 @@ void Engine::controlTick()
 
         dv.shapeGain[p] = 40.0f * sm.sharp[p] * sm.sharp[p];
         dv.fmDepthHz[p] = sm.mod[p] * sm.mod[p] * kFmDepthHz;
+
+        // Balance law: centre is full level on both sides (identical to the
+        // original mono instrument); turning toward one side fades the other.
+        const float pan = std::clamp (sm.pan[p], -1.0f, 1.0f);
+        dv.panL[p] = std::min (1.0f, 1.0f - pan);
+        dv.panR[p] = std::min (1.0f, 1.0f + pan);
     }
 
     dv.lfoHzA = lfoFreqToHz (sm.lfoA);
@@ -256,7 +274,7 @@ void Engine::controlTick()
 }
 
 //==============================================================================
-float Engine::renderInternal (float ext)
+Engine::Frame Engine::renderInternal (float ext)
 {
     if (--controlCounter <= 0)
     {
@@ -352,7 +370,18 @@ float Engine::renderInternal (float ext)
     std::copy (std::begin (newPairOut), std::end (newPairOut), std::begin (pairOut));
 
     mixPrev = 0.25f * sum;
-    const float x = 0.85f * fastTanh (0.25f * sum) + ext + kNoiseFloor * rng.bipolar();
+
+    // Stereo mix: each pair panned. With every pan centred, both sides equal
+    // the original mono mix.
+    float sumL = 0.0f, sumR = 0.0f;
+    for (int p = 0; p < kNumPairs; ++p)
+    {
+        sumL += dv.panL[p] * pairOut[p];
+        sumR += dv.panR[p] * pairOut[p];
+    }
+    const float noise = kNoiseFloor * rng.bipolar();
+    const float x[2] { 0.85f * fastTanh (0.25f * sumL) + ext + noise,
+                       0.85f * fastTanh (0.25f * sumR) + ext + noise };
 
     //--- Mod delay (two lines, cross-fed) --------------------------------------
     for (int k = 0; k < 2; ++k)
@@ -371,7 +400,9 @@ float Engine::renderInternal (float ext)
 
     for (int k = 0; k < 2; ++k)
     {
-        float in = x + dv.fbGain * lineOut[1 - k];
+        // Left feeds line 1, right feeds line 2; the cross-feedback still
+        // couples the two lines into one resonant loop.
+        float in = x[k] + dv.fbGain * lineOut[1 - k];
         in = lineLp1[k].process (in, dv.lineCut[k]);
         in = lineLp2[k].process (in, dv.lineCut[k]);
         in = lineDc[k].process (in);
@@ -380,32 +411,76 @@ float Engine::renderInternal (float ext)
         line[k].write (in);
     }
 
-    const float wet = 0.5f * (lineOut[0] + lineOut[1]);
-    const float y = x * (1.0f - dv.delayMix) + 1.3f * wet * dv.delayMix;
-
-    //--- Distortion ------------------------------------------------------------
+    Frame f;
     static const float biasOffset = fastTanh (kDistBias);
-    float dist = fastTanh (dv.driveGain * y + kDistBias) - biasOffset;
-    dist = distDc.process (dist);
-    dist = distTone.process (dist, coefDistTone);
+    float z[2];
+    for (int c = 0; c < 2; ++c)
+    {
+        // Line 1 returns on the left, line 2 on the right. Their average is the
+        // original mono delay output.
+        const float y = x[c] * (1.0f - dv.delayMix) + 1.3f * lineOut[c] * dv.delayMix;
 
-    totalOut = y * (1.0f - dv.distMix) + 0.8f * dist * dv.distMix;
-    return totalOut;
+        //--- Distortion --------------------------------------------------------
+        float dist = fastTanh (dv.driveGain * y + kDistBias) - biasOffset;
+        dist = distDc[c].process (dist);
+        dist = distTone[c].process (dist, coefDistTone);
+        z[c] = y * (1.0f - dv.distMix) + 0.8f * dist * dv.distMix;
+    }
+
+    totalOut = 0.5f * (z[0] + z[1]); // TOTAL FB hears the mono output
+    f.left = z[0];
+    f.right = z[1];
+    for (int p = 0; p < kNumPairs; ++p)
+        f.pair[p] = pairOut[p];
+    return f;
 }
 
-void Engine::process (const float* extIn, float* out, int n)
+void Engine::process (const float* extIn, float* left, float* right, float* const* pairOuts, int n)
 {
     for (int s = 0; s < n; ++s)
     {
         const float ext = extIn != nullptr ? extIn[s] : 0.0f;
-        float decimated = 0.0f;
+        float dec[2] {}, decPair[kNumPairs] {};
         for (int o = 0; o < os; ++o)
-            decimated = decimator.process (renderInternal (ext));
+        {
+            const Frame f = renderInternal (ext);
+            dec[0] = decimator[0].process (f.left);
+            dec[1] = decimator[1].process (f.right);
+            if (pairOuts != nullptr)
+                for (int p = 0; p < kNumPairs; ++p)
+                    if (pairOuts[p] != nullptr)
+                        decPair[p] = pairDecimator[p].process (f.pair[p]);
+        }
 
-        float y = lowShelf.process (decimated);
-        y = highShelf.process (y);
-        y = outDc.process (y) * dv.outGain;
-        out[s] = fastTanh (y); // balanced output: loud, never harsh-clipped
+        for (int c = 0; c < 2; ++c)
+        {
+            float y = lowShelf[c].process (dec[c]);
+            y = highShelf[c].process (y);
+            y = outDc[c].process (y) * dv.outGain;
+            dec[c] = fastTanh (y); // balanced output: loud, never harsh-clipped
+        }
+        if (left != nullptr)  left[s] = dec[0];
+        if (right != nullptr) right[s] = dec[1];
+
+        // Direct outs: the pair's dry voices at a fixed level (two full voices
+        // just reach full scale), independent of VOLUME and the effects.
+        if (pairOuts != nullptr)
+            for (int p = 0; p < kNumPairs; ++p)
+                if (pairOuts[p] != nullptr)
+                    pairOuts[p][s] = fastTanh (0.5f * decPair[p]);
+    }
+}
+
+void Engine::process (const float* extIn, float* out, int n)
+{
+    constexpr int chunk = 64;
+    float l[chunk], r[chunk];
+    for (int pos = 0; pos < n; pos += chunk)
+    {
+        const int len = std::min (chunk, n - pos);
+        process (extIn != nullptr ? extIn + pos : nullptr, l, r, nullptr, len);
+        for (int i = 0; i < len; ++i)
+            out[pos + i] = 0.5f * (l[i] + r[i]);
     }
 }
 

@@ -55,6 +55,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             juce::ParameterID { ids::source (p), 1 }, "Mod Source " + pair,
             juce::StringArray { "Off", "FM", "LFO" }, 0));
         addBool (layout, ids::fast (p), "Fast " + pair, false, "Normal", "Fast");
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { ids::pan (p), 1 }, "Pan " + pair, juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
+                const int amount = juce::roundToInt (std::abs (v) * 100.0f);
+                return amount == 0 ? juce::String ("C") : juce::String (v < 0 ? "L " : "R ") + juce::String (amount);
+            })));
     }
 
     for (int g = 0; g < kNumGroups; ++g)
@@ -124,6 +130,7 @@ ParamReader::ParamReader (juce::AudioProcessorValueTreeState& s)
         mod[p] = get (ids::mod (p));
         source[p] = get (ids::source (p));
         fast[p] = get (ids::fast (p));
+        pan[p] = get (ids::pan (p));
     }
     for (int g = 0; g < kNumGroups; ++g)
     {
@@ -168,6 +175,7 @@ void ParamReader::read (Params& p) const
         p.mod[k] = f (mod[k]);
         p.modSource[k] = (ModSource) juce::jlimit (0, 2, juce::roundToInt (f (source[k])));
         p.fast[k] = b (fast[k]);
+        p.pan[k] = f (pan[k]);
     }
     for (int g = 0; g < kNumGroups; ++g)
     {

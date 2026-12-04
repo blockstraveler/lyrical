@@ -39,8 +39,11 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
 
     // Value arc
     const float arcR = radius * 0.8f;
+    // Bipolar controls (PAN) draw their arc from the centre.
+    const bool bipolar = s.getMinimum() < 0.0 && s.getMaximum() > 0.0;
+    const float arcFrom = bipolar ? 0.5f * (startAngle + endAngle) : startAngle;
     juce::Path arc;
-    arc.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, startAngle, angle, true);
+    arc.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, arcFrom, angle, true);
     g.setColour (colours::brass.withAlpha (0.85f));
     g.strokePath (arc, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 

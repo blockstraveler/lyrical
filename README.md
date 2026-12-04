@@ -18,6 +18,7 @@ design, artwork or name.
 | **Hyper LFO** | Two square LFOs, either summed (OR) or multiplied (AND), with a smoothed gradient. LINK lets A softly frequency-modulate B. The delay gets its own triangle (A + B summed) or square (the AND formula). |
 | **Mod delay** | Two lo-fi delay lines with cross-feedback. They get darker and noisier as the time grows, glide when TIME moves, self-oscillate just past the middle of FB, and can modulate their own time (SELF). |
 | **Distortion** | Asymmetric drive placed after the delay, with dry/wet MIX and VOLUME. |
+| **Stereo and outputs** | *Added in Lyrical; the hardware is mono.* Each voice pair has a PAN knob. With every pan centred, both sides are identical to the mono instrument. Delay line 1 returns on the left and line 2 on the right, so the delay adds width. TOTAL FB still hears the mono sum. |
 | **Organism** | Slow pitch drift, eight independently detuned vibratos, a little crosstalk between voices, loudness pulling pitch down slightly, leakage from closed voices, and a noise floor. There is no final VCA, so the output is never fully silent. |
 
 The engine runs at about 192 kHz internally (4× oversampling at 44.1 or 48 kHz) and uses
@@ -33,6 +34,20 @@ about 6% of one CPU core.
 - **Touch.** Real skin-conductance sensing can't be reproduced. MPE pressure, poly aftertouch,
   velocity and touchscreen or pen pressure stand in for it. MPE pitch bend and slide (CC74) are
   ignored, because the instrument has no equivalent.
+
+## Outputs
+
+| Bus | Channels | Contents |
+|---|---|---|
+| Main | stereo | The full instrument: panned pairs → stereo delay → distortion → VOLUME |
+| Voices 1+2, 3+4, 5+6, 7+8 | mono each | Direct outs: that pair's two voices, dry. These are taken before the delay and distortion, at a fixed level that VOLUME doesn't affect. |
+
+The direct outs are extra copies. They are also still in the main mix, because the delay, the
+distortion and TOTAL FB are shared by the whole instrument. To process pairs separately in your DAW,
+turn the main output down or mute it, or turn delay MIX and distortion MIX to zero. In Logic, choose the
+*Multi-Output* version of the instrument and add the aux channels with the + button on the instrument
+channel strip. In Ableton, Bitwig and Reaper, route new tracks from the plugin's extra outputs.
+Hosts that only use the main bus are unaffected.
 
 ## Playing
 
