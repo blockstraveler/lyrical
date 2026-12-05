@@ -11,15 +11,18 @@ namespace lyrical::ui
 {
 namespace colours
 {
-    const juce::Colour panel     { 0xff1c1e21 };
-    const juce::Colour section   { 0xff24272b };
-    const juce::Colour outline   { 0xff4a4f56 };
-    const juce::Colour brass     { 0xffc9a66b };
-    const juce::Colour cream     { 0xffeee6d3 };
-    const juce::Colour text      { 0xffd8d2c4 };
-    const juce::Colour dimText   { 0xff8d8a83 };
-    const juce::Colour knobBody  { 0xff101113 };
-    const juce::Colour glow      { 0xffffb347 };
+    // Black and white. Greys only come from white at reduced opacity.
+    const juce::Colour black     { 0xff000000 };
+    const juce::Colour white     { 0xffffffff };
+    const juce::Colour panel     = black;
+    const juce::Colour section   = black;
+    const juce::Colour outline   = white.withAlpha (0.55f);
+    const juce::Colour brass     = white;               // accents
+    const juce::Colour cream     = white;               // pointers, highlights
+    const juce::Colour text      = white;
+    const juce::Colour dimText   = white.withAlpha (0.5f);
+    const juce::Colour knobBody  = black;
+    const juce::Colour glow      = white;
 }
 
 class LookAndFeel : public juce::LookAndFeel_V4
@@ -28,6 +31,9 @@ public:
     LookAndFeel();
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos,
                            float startAngle, float endAngle, juce::Slider&) override;
+
+    // Standalone window title-bar buttons, drawn in white instead of JUCE's red/yellow.
+    juce::Button* createDocumentWindowButton (int buttonType) override;
 };
 
 // Rotary knob bound to a parameter, with a caption and an optional readout.

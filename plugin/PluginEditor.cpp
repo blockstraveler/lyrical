@@ -141,7 +141,7 @@ LyricalPanel::LyricalPanel (LyricalProcessor& p) : processor (p)
     sensitivitySlider.setSliderStyle (juce::Slider::LinearHorizontal);
     sensitivitySlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     sensitivitySlider.setColour (juce::Slider::trackColourId, ui::colours::brass);
-    sensitivitySlider.setColour (juce::Slider::backgroundColourId, ui::colours::section.brighter (0.2f));
+    sensitivitySlider.setColour (juce::Slider::backgroundColourId, ui::colours::white.withAlpha (0.25f));
     sensitivitySlider.setColour (juce::Slider::thumbColourId, ui::colours::cream);
     sensitivitySlider.setWantsKeyboardFocus (false);
     sensitivitySlider.setTooltip ("Pressure sensitivity: left needs a firm touch, middle is linear, "
@@ -324,6 +324,40 @@ LyricalEditor::LyricalEditor (LyricalProcessor& p) : AudioProcessorEditor (&p), 
     if (auto* c = getConstrainer())
         c->setFixedAspectRatio ((double) LyricalPanel::baseWidth / LyricalPanel::baseHeight);
     setSize (LyricalPanel::baseWidth * 9 / 10, LyricalPanel::baseHeight * 9 / 10);
+}
+
+LyricalEditor::~LyricalEditor()
+{
+    if (auto* window = themedWindow.getComponent())
+        window->setLookAndFeel (nullptr);
+}
+
+void LyricalEditor::parentHierarchyChanged()
+{
+    if (processor.wrapperType != juce::AudioProcessor::wrapperType_Standalone)
+        return;
+
+    // Defer until the standalone window has finished building and sizing itself:
+    // restyling it mid-construction disturbs its initial layout.
+    juce::Component::SafePointer<LyricalEditor> self (this);
+    juce::MessageManager::callAsync ([self] {
+        if (self == nullptr)
+            return;
+
+        auto* top = self->getTopLevelComponent();
+        if (top == self.getComponent() || top == self->themedWindow.getComponent())
+            return;
+
+        if (auto* old = self->themedWindow.getComponent())
+            old->setLookAndFeel (nullptr);
+
+        const auto bounds = top->getBounds();
+        top->setLookAndFeel (&self->chromeLnf);
+        if (auto* window = dynamic_cast<juce::ResizableWindow*> (top))
+            window->setBackgroundColour (ui::colours::black);
+        top->setBounds (bounds);
+        self->themedWindow = top;
+    });
 }
 
 void LyricalEditor::resized()

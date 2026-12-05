@@ -68,8 +68,13 @@ class LyricalEditor : public juce::AudioProcessorEditor
 {
 public:
     explicit LyricalEditor (LyricalProcessor&);
+    ~LyricalEditor() override;
     void resized() override;
+    void parentHierarchyChanged() override;
 
 private:
+    // In the standalone app, the window frame and Options button follow the theme too.
+    lyrical::ui::LookAndFeel chromeLnf;
+    juce::Component::SafePointer<juce::Component> themedWindow;
     LyricalPanel panel;
 };
