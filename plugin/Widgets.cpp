@@ -4,6 +4,10 @@ namespace lyrical::ui
 {
 //==============================================================================
 LookAndFeel::LookAndFeel()
+    : juce::LookAndFeel_V4 ({ colours::black, colours::black, colours::black,       // window, widget, menu
+                              colours::white.withAlpha (0.55f), colours::white,    // outline, text
+                              colours::white, colours::black, colours::white,      // fill, highlighted text/fill
+                              colours::white })                                    // menu text
 {
     setColour (juce::ComboBox::backgroundColourId, colours::section);
     setColour (juce::ComboBox::outlineColourId, colours::outline);
@@ -11,9 +15,57 @@ LookAndFeel::LookAndFeel()
     setColour (juce::ComboBox::arrowColourId, colours::brass);
     setColour (juce::PopupMenu::backgroundColourId, colours::section);
     setColour (juce::PopupMenu::textColourId, colours::text);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::brass.withAlpha (0.3f));
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::white);
+    setColour (juce::PopupMenu::highlightedTextColourId, colours::black);
+    setColour (juce::TooltipWindow::outlineColourId, colours::white);
     setColour (juce::TooltipWindow::backgroundColourId, colours::section);
     setColour (juce::TooltipWindow::textColourId, colours::text);
+}
+
+namespace
+{
+    class WindowButton : public juce::Button
+    {
+    public:
+        WindowButton (const juce::String& name, juce::Path p) : juce::Button (name), shape (std::move (p)) {}
+
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto area = getLocalBounds().toFloat().reduced (getHeight() * 0.3f);
+            g.setColour (colours::white.withAlpha (down ? 0.6f : (over ? 1.0f : 0.8f)));
+            const float side = juce::jmin (area.getWidth(), area.getHeight());
+            area = area.withSizeKeepingCentre (side, side);
+            // Shapes are drawn in a unit square.
+            g.fillPath (shape, juce::AffineTransform::scale (side).translated (area.getX(), area.getY()));
+        }
+
+    private:
+        juce::Path shape;
+    };
+}
+
+juce::Button* LookAndFeel::createDocumentWindowButton (int buttonType)
+{
+    constexpr float t = 0.12f;
+    juce::Path shape;
+    if (buttonType == juce::DocumentWindow::closeButton)
+    {
+        shape.addLineSegment ({ 0.0f, 0.0f, 1.0f, 1.0f }, t);
+        shape.addLineSegment ({ 1.0f, 0.0f, 0.0f, 1.0f }, t);
+        return new WindowButton ("close", shape);
+    }
+    if (buttonType == juce::DocumentWindow::minimiseButton)
+    {
+        shape.addLineSegment ({ 0.0f, 0.5f, 1.0f, 0.5f }, t);
+        return new WindowButton ("minimise", shape);
+    }
+    if (buttonType == juce::DocumentWindow::maximiseButton)
+    {
+        shape.addLineSegment ({ 0.5f, 0.0f, 0.5f, 1.0f }, t);
+        shape.addLineSegment ({ 0.0f, 0.5f, 1.0f, 0.5f }, t);
+        return new WindowButton ("maximise", shape);
+    }
+    return juce::LookAndFeel_V4::createDocumentWindowButton (buttonType);
 }
 
 void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
@@ -51,18 +103,16 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
     const float bodyR = radius * (isTune ? 0.7f : 0.66f);
     if (isTune)
     {
-        g.setColour (juce::Colour (0xff8f9296));
+        g.setColour (colours::black);
         g.fillEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (centre));
-        g.setColour (juce::Colour (0xff5d6064));
-        g.drawEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (centre), 1.0f);
+        g.setColour (colours::white);
+        g.drawEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (centre), 1.5f);
     }
     const float capR = isTune ? bodyR * 0.72f : bodyR;
-    juce::ColourGradient grad (colours::knobBody.brighter (0.25f), centre.x, centre.y - capR,
-                               colours::knobBody, centre.x, centre.y + capR, false);
-    g.setGradientFill (grad);
+    g.setColour (colours::knobBody);
     g.fillEllipse (juce::Rectangle<float> (capR * 2.0f, capR * 2.0f).withCentre (centre));
-    g.setColour (juce::Colours::black);
-    g.drawEllipse (juce::Rectangle<float> (capR * 2.0f, capR * 2.0f).withCentre (centre), 1.0f);
+    g.setColour (colours::white);
+    g.drawEllipse (juce::Rectangle<float> (capR * 2.0f, capR * 2.0f).withCentre (centre), 1.5f);
 
     // Pointer
     const float p1 = capR * 0.25f, p2 = (isTune ? bodyR : capR) * 0.92f;
@@ -226,15 +276,14 @@ void LeverSwitch::paint (juce::Graphics& g)
     // Hex nut and lever
     const auto c = area.getCentre();
     const float nutR = juce::jmin (area.getWidth(), area.getHeight()) * 0.3f;
-    g.setColour (juce::Colour (0xff9a9da2));
-    g.fillEllipse (juce::Rectangle<float> (nutR * 2.0f, nutR * 2.0f).withCentre (c));
-    g.setColour (juce::Colour (0xff3a3c40));
-    g.fillEllipse (juce::Rectangle<float> (nutR, nutR).withCentre (c));
+    g.setColour (colours::white);
+    g.drawEllipse (juce::Rectangle<float> (nutR * 2.0f, nutR * 2.0f).withCentre (c), 1.5f);
+    g.fillEllipse (juce::Rectangle<float> (nutR * 0.8f, nutR * 0.8f).withCentre (c));
 
     const float targetY = n == 2 ? (pos == 0 ? area.getY() + 4.0f : area.getBottom() - 4.0f)
                                  : area.getY() + slotH * ((float) pos + 0.5f);
     const juce::Point<float> tip (c.x, juce::jlimit (area.getY() + 4.0f, area.getBottom() - 4.0f, targetY));
-    g.setColour (juce::Colour (0xffd9dbde));
+    g.setColour (colours::white);
     g.drawLine ({ c, tip }, 4.0f);
     g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (tip));
 }
@@ -305,17 +354,17 @@ void TouchPad::paint (juce::Graphics& g)
     }
 
     auto plate = area.reduced (5.0f);
-    g.setColour (juce::Colour (0xff0d0e10));
+    g.setColour (colours::black);
     g.fillRoundedRectangle (plate, 8.0f);
+    g.setColour (colours::white.withAlpha (0.55f));
+    g.drawRoundedRectangle (plate, 8.0f, 1.0f);
 
     // Two metal contacts, like the sensor's upper and lower plates.
     const float contactR = juce::jmin (plate.getWidth() * 0.26f, plate.getHeight() * 0.14f);
     for (int i = 0; i < 2; ++i)
     {
         const auto c = juce::Point<float> (plate.getCentreX(), plate.getY() + plate.getHeight() * (i == 0 ? 0.33f : 0.66f));
-        juce::ColourGradient metal (juce::Colour (0xffd5d7da), c.x - contactR, c.y - contactR,
-                                    juce::Colour (0xff6c6f74), c.x + contactR, c.y + contactR, false);
-        g.setGradientFill (metal);
+        g.setColour (colours::white);
         g.fillEllipse (juce::Rectangle<float> (contactR * 2.0f, contactR * 2.0f).withCentre (c));
     }
 
